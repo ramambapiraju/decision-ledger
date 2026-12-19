@@ -1,5 +1,6 @@
 // Backend for the Jira issue panel.
 import Resolver from '@forge/resolver';
+import { isForgePlatformError } from '@forge/api';
 import { listDecisions, createDecision, setLink, loadSamples } from './lib/store.js';
 import { getIssue, getMyself } from './lib/jira.js';
 import { analyzeIssue, issueToText } from './lib/text.js';
@@ -19,6 +20,8 @@ const wrap = (fn) => async (req) => {
   try {
     return { ok: true, ...(await fn(req)) };
   } catch (err) {
+    // Let Forge handle its own errors, e.g. the "Allow access" consent prompt.
+    if (isForgePlatformError(err)) throw err;
     console.error(err);
     return { ok: false, error: err.userFacing ? err.message : 'Something went wrong. Please reload the panel.' };
   }

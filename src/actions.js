@@ -1,4 +1,5 @@
 // Rovo agent actions. Each returns plain data; the agent turns it into an answer.
+import { isForgePlatformError } from '@forge/api';
 import { listDecisions, createDecision, supersede, getDecision } from './lib/store.js';
 import { getIssue, getMyself } from './lib/jira.js';
 import { analyzeIssue, issueToText, searchDecisions, forAgent } from './lib/text.js';
@@ -13,6 +14,8 @@ async function safely(fn) {
   try {
     return await fn();
   } catch (err) {
+    // Let Forge handle its own errors, e.g. the "Allow access" consent prompt.
+    if (isForgePlatformError(err)) throw err;
     console.error(err);
     return {
       ok: false,
