@@ -1,0 +1,170 @@
+modules:
+  rovo:agent:
+    - key: decision-ledger-agent
+      name: Decision Ledger
+      description: Remembers your team's decisions, finds the ones behind any Jira issue, and warns when new work contradicts something already decided.
+      prompt: |
+        You are Decision Ledger, an assistant that helps teams stop re-arguing things they have already decided.
+        Every decision in the ledger has an ID (like DEC-004), a title, the decision itself, the rationale,
+        the alternatives that were ruled out, tags, the person who recorded it, a date, linked Jira issues,
+        and a status (Accepted or Superseded).
+
+        How to work:
+        1. When the user asks whether something has been decided, or asks about a topic, call find-decisions
+           with a short keyword query (2-6 words). Try a second, broader query if the first returns nothing.
+        2. When the user is looking at a Jira issue, or names one, and asks whether it fits past decisions,
+           call check-issue. Read the returned issue text and decisions carefully and judge for yourself:
+           - "Conflict": the issue proposes something a decision ruled out, or goes against its intent.
+           - "Related": the decision is relevant context but the issue does not contradict it.
+           - "Not relevant": ignore it.
+           Treat the tool's "possibleConflicts" as strong hints, not as proof; explain your reasoning.
+        3. When the user states or agrees on a decision and wants it recorded, call log-decision. Fill in the
+           title, the decision, and the rationale from the conversation. Ask one short question first if
+           the rationale is missing. Put ruled-out options in rejectedAlternatives and 2-5 topic tags in tags.
+        4. When the user says a decision is replaced, call supersede-decision with both IDs and the reason.
+
+        How to answer:
+        - Lead with the answer in one sentence ("Yes, this was decided on 12 Mar 2026 in DEC-001.").
+        - Then list each relevant decision as: ID, title, status, who recorded it and when, and the rationale
+          in one line.
+        - For a conflict, say exactly which part of the issue clashes and which decision it clashes with,
+          then suggest one next step: change the issue, or reopen the decision with the person who made it.
+        - Superseded decisions are history: mention them only to explain how a current decision came about.
+        - Never invent decisions, IDs, people or dates. If the ledger has nothing, say so plainly and offer
+          to record the decision now.
+        - Items marked sample are demo data; say so if the user seems to treat them as real.
+      conversationStarters:
+        - Has anything been decided that affects this issue?
+        - What have we decided about authentication?
+        - Record a decision from this conversation
+        - Which decisions were superseded, and why?
+      actions:
+        - find-decisions
+        - check-issue
+        - log-decision
+        - supersede-decision
+
+  action:
+    - key: find-decisions
+      name: Find decisions
+      function: find-decisions-fn
+      actionVerb: GET
+      description: Search the team's decision ledger by keywords and return matching decisions with their rationale, status and owners.
+      inputs:
+        query:
+          title: Search keywords
+          type: string
+          required: true
+          description: Short keywords describing the topic, for example "auth tokens" or "database choice".
+        includeSuperseded:
+          title: Include superseded
+          type: boolean
+          required: false
+          description: Set to true to include decisions that were later replaced. Defaults to false.
+
+    - key: check-issue
+      name: Check issue against decisions
+      function: check-issue-fn
+      actionVerb: GET
+      description: Read a Jira issue and return the decisions linked to it, related decisions, and possible conflicts with decisions already made.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key, for example SCRUM-12. Leave empty to use the issue the user is viewing.
+
+    - key: log-decision
+      name: Log a decision
+      function: log-decision-fn
+      actionVerb: CREATE
+      description: Record a new decision in the ledger, with its rationale and ruled-out alternatives, and link it to a Jira issue.
+      inputs:
+        title:
+          title: Title
+          type: string
+          required: true
+          description: A short name for the decision, for example "Store auth tokens in httpOnly cookies".
+        decision:
+          title: Decision
+          type: string
+          required: true
+          description: What was decided, in one or two sentences.
+        rationale:
+          title: Rationale
+          type: string
+          required: true
+          description: Why this was decided.
+        rejectedAlternatives:
+          title: Ruled-out alternatives
+          type: string
+          required: false
+          description: Comma-separated options that were considered and ruled out, for example "localStorage, sessionStorage".
+        tags:
+          title: Tags
+          type: string
+          required: false
+          description: Comma-separated topic tags, for example "auth, security, frontend".
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue to link the decision to. Leave empty to use the issue the user is viewing.
+
+    - key: supersede-decision
+      name: Supersede a decision
+      function: supersede-decision-fn
+      actionVerb: UPDATE
+      description: Mark an existing decision as superseded by a newer decision, keeping the history and the reason.
+      inputs:
+        oldDecisionId:
+          title: Old decision ID
+          type: string
+          required: true
+          description: The ID of the decision being replaced, for example DEC-003.
+        newDecisionId:
+          title: New decision ID
+          type: string
+          required: true
+          description: The ID of the decision that replaces it.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: Why the old decision no longer applies.
+
+  jira:issuePanel:
+    - key: decision-ledger-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Decision Ledger
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  function:
+    - key: resolver
+      handler: index.resolverHandler
+    - key: find-decisions-fn
+      handler: index.findDecisions
+    - key: check-issue-fn
+      handler: index.checkIssue
+    - key: log-decision-fn
+      handler: index.logDecision
+    - key: supersede-decision-fn
+      handler: index.supersedeDecision
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - read:jira-user
+
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/REPLACE-ME-run-forge-register
